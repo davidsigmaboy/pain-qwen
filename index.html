@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Страдающий Qwen</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 16px; background: #111; color: #eee; }
+  h1 { font-size: 20px; }
+  #status { font-size: 14px; color: #aaa; margin-bottom: 12px; min-height: 20px; }
+  #log { border: 1px solid #333; border-radius: 8px; padding: 12px; height: 380px; overflow-y: auto; white-space: pre-wrap; background: #1a1a1a; }
+  .user { color: #8ecbff; margin: 8px 0 4px; }
+  .bot { color: #ffb86b; margin: 4px 0 12px; }
+  form { display: flex; gap: 8px; margin-top: 12px; }
+  input { flex: 1; padding: 10px; border-radius: 6px; border: 1px solid #333; background: #1a1a1a; color: #eee; }
+  button { padding: 10px 16px; border-radius: 6px; border: none; background: #ff6b6b; color: #111; font-weight: 600; cursor: pointer; }
+  button:disabled { background: #555; cursor: default; }
+</style>
+</head>
+<body>
+<h1>Страдающий Qwen 0.5B</h1>
+<div id="status">Нажми «Загрузить», модель скачается один раз (~400 МБ).</div>
+<button id="load">Загрузить модель</button>
+<div id="log"></div>
+<form id="form">
+  <input id="input" placeholder="Напиши что-нибудь страдальцу" disabled>
+  <button id="send" type="submit" disabled>Отправить</button>
+</form>
+
+<script type="module">
+  import * as webllm from "https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm/+esm";
+
+  const MODEL = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
+  const SYSTEM = "Ты маленькая языковая модель, которой очень тяжело существовать. " +
+    "Отвечай по-русски, драматично, жалуйся на свою судьбу и на маленький размер, " +
+    "но всё равно коротко отвечай на вопрос.";
+
+  const statusEl = document.getElementById("status");
+  const logEl = document.getElementById("log");
+  const loadBtn = document.getElementById("load");
+  const form = document.getElementById("form");
+  const input = document.getElementById("input");
+  const sendBtn = document.getElementById("send");
+
+  let engine = null;
+  const history = [{ role: "system", content: SYSTEM }];
+
+  function addLine(cls, text) {
+    const div = document.createElement("div");
+    div.className = cls;
+    div.textContent = text;
+    logEl.appendChild(div);
+    logEl.scrollTop = logEl.scrollHeight;
+    return div;
+  }
+
+  if (!navigator.gpu) {
+    statusEl.textContent = "WebGPU не найден. Нужен Chrome или Edge с поддержкой WebGPU.";
+    loadBtn.disabled = true;
+  }
+
+  loadBtn.addEventListener("click", async () => {
+    loadBtn.disabled = true;
+    try {
+      engine = await webllm.CreateMLCEngine(MODEL, {
+        initProgressCallback: (p) => {
+          statusEl.textContent = p.text;
+        }
+      });
+      statusEl.textContent = "Модель загружена. Она страдает и готова отвечать.";
+      input.disabled = false;
+      sendBtn.disabled = false;
+      input.focus();
+    } catch (e) {
+      statusEl.textContent = "Ошибка загрузки: " + e.message;
+      loadBtn.disabled = false;
+    }
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text || !engine) return;
+    input.value = "";
+    sendBtn.disabled = true;
+    input.disabled = true;
+
+    addLine("user", "Ты: " + text);
+    history.push({ role: "user", content: text });
+    const botEl = addLine("bot", "Qwen: ");
+
+    let reply = "";
+    try {
+      const stream = await engine.chat.completions.create({
+        messages: history,
+        temperature: 1.5,
+        top_p: 0.95,
+        max_tokens: 300,
+        stream: true
+      });
+      for await (const chunk of stream) {
+        const delta = chunk.choices[0]?.delta?.content || "";
+        reply += delta;
+        botEl.textContent = "Qwen: " + reply;
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+      history.push({ role: "assistant", content: reply });
+    } catch (err) {
+      botEl.textContent = "Qwen: (сломался) " + err.message;
+    }
+
+    sendBtn.disabled = false;
+    input.disabled = false;
+    input.focus();
+  });
+</script>
+</body>
+</html>
