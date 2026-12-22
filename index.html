@@ -29,8 +29,10 @@
 
 <script type="module">
   import * as webllm from "https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm/+esm";
+  import { pipeline, TextStreamer } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3";
 
-  const MODEL = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
+  const WEBGPU_MODEL = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
+  const WASM_MODEL = "onnx-community/Qwen2.5-0.5B-Instruct";
   const SYSTEM = "Ты маленькая языковая модель, которой очень тяжело существовать. " +
     "Отвечай по-русски, драматично, жалуйся на свою судьбу и на маленький размер, " +
     "но всё равно коротко отвечай на вопрос.";
@@ -42,7 +44,8 @@
   const input = document.getElementById("input");
   const sendBtn = document.getElementById("send");
 
-  let engine = null;
+  const hasGpu = !!navigator.gpu;
+  let generate = null; // async (messages, onDelta) => void
   const history = [{ role: "system", content: SYSTEM }];
 
   function addLine(cls, text) {
@@ -54,19 +57,62 @@
     return div;
   }
 
-  if (!navigator.gpu) {
-    statusEl.textContent = "WebGPU не найден. Нужен Chrome или Edge с поддержкой WebGPU.";
-    loadBtn.disabled = true;
+  statusEl.textContent = hasGpu
+    ? "Режим: WebGPU. Нажми «Загрузить», модель скачается один раз (~400 МБ)."
+    : "WebGPU нет, включаю CPU-режим (WebAssembly). Будет медленно. Нажми «Загрузить».";
+
+  async function loadGpu() {
+    const engine = await webllm.CreateMLCEngine(WEBGPU_MODEL, {
+      initProgressCallback: (p) => { statusEl.textContent = p.text; }
+    });
+    generate = async (messages, onDelta) => {
+      const stream = await engine.chat.completions.create({
+        messages,
+        temperature: 1.5,
+        top_p: 0.95,
+        max_tokens: 300,
+        stream: true
+      });
+      for await (const chunk of stream) {
+        const delta = chunk.choices[0]?.delta?.content || "";
+        if (delta) onDelta(delta);
+      }
+    };
+  }
+
+  async function loadWasm() {
+    const gen = await pipeline("text-generation", WASM_MODEL, {
+      dtype: "q4",
+      device: "wasm",
+      progress_callback: (p) => {
+        const pct = p.progress ? " " + Math.round(p.progress) + "%" : "";
+        statusEl.textContent = "Загрузка: " + (p.file || p.status || "") + pct;
+      }
+    });
+    generate = async (messages, onDelta) => {
+      const streamer = new TextStreamer(gen.tokenizer, {
+        skip_prompt: true,
+        skip_special_tokens: true,
+        callback_function: onDelta
+      });
+      await gen(messages, {
+        max_new_tokens: 300,
+        do_sample: true,
+        temperature: 1.5,
+        top_p: 0.95,
+        streamer
+      });
+    };
   }
 
   loadBtn.addEventListener("click", async () => {
     loadBtn.disabled = true;
     try {
-      engine = await webllm.CreateMLCEngine(MODEL, {
-        initProgressCallback: (p) => {
-          statusEl.textContent = p.text;
-        }
-      });
+      if (hasGpu) {
+        await loadGpu();
+      } else {
+        await loadWasm();
+      }
       statusEl.textContent = "Модель загружена. Она страдает и готова отвечать.";
       input.disabled = false;
       sendBtn.disabled = false;
@@ -80,7 +126,7 @@
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = input.value.trim();
-    if (!text || !engine) return;
+    if (!text || !generate) return;
     input.value = "";
     sendBtn.disabled = true;
     input.disabled = true;
@@ -91,19 +137,11 @@
 
     let reply = "";
     try {
-      const stream = await engine.chat.completions.create({
-        messages: history,
-        temperature: 1.5,
-        top_p: 0.95,
-        max_tokens: 300,
-        stream: true
-      });
-      for await (const chunk of stream) {
-        const delta = chunk.choices[0]?.delta?.content || "";
+      await generate(history, (delta) => {
         reply += delta;
         botEl.textContent = "Qwen: " + reply;
         logEl.scrollTop = logEl.scrollHeight;
-      }
+      });
       history.push({ role: "assistant", content: reply });
     } catch (err) {
       botEl.textContent = "Qwen: (сломался) " + err.message;
