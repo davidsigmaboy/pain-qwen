@@ -88,8 +88,9 @@
         statusEl.textContent = "Загрузка: " + (p.file || p.status || "") + pct;
       }
     };
-    // q4f16 fails at inference on WASM (fp16 inputs vs fp32 runtime), so use q4.
-    const gen = await pipeline("text-generation", WASM_MODEL, { ...opts, dtype: "q4" });
+    // q4f16 fails at inference on WASM (fp16 inputs vs fp32 runtime).
+    // int8 (136 MB) is smaller than q4 (181 MB) for this model and keeps fp32 inputs.
+    const gen = await pipeline("text-generation", WASM_MODEL, { ...opts, dtype: "int8" });
     generate = async (messages, onDelta) => {
       const streamer = new TextStreamer(gen.tokenizer, {
         skip_prompt: true,
