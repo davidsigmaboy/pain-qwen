@@ -29,7 +29,7 @@
 
 <script type="module">
   import * as webllm from "https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm/+esm";
-  import { pipeline, TextStreamer } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3";
+  import { pipeline, TextStreamer, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3";
 
   const WEBGPU_MODEL = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
   const WASM_MODEL = "onnx-community/SmolLM2-135M-Instruct-ONNX";
@@ -88,6 +88,8 @@
         statusEl.textContent = "Загрузка: " + (p.file || p.status || "") + pct;
       }
     };
+    // Safari's Cache API can make model fetches fail; skip it.
+    env.useBrowserCache = false;
     // q4f16 fails at inference on WASM (fp16 inputs vs fp32 runtime).
     // int8 (136 MB) is smaller than q4 (181 MB) for this model and keeps fp32 inputs.
     const gen = await pipeline("text-generation", WASM_MODEL, { ...opts, dtype: "int8" });
@@ -120,7 +122,8 @@
       sendBtn.disabled = false;
       input.focus();
     } catch (e) {
-      statusEl.textContent = "Ошибка загрузки: " + e.message;
+      console.error("load failed", e);
+      statusEl.textContent = "Ошибка загрузки: " + e.message + " [" + e.name + "]";
       loadBtn.disabled = false;
     }
   });
