@@ -25,6 +25,7 @@
   <input id="input" placeholder="Напиши что-нибудь страдальцу" disabled>
   <button id="send" type="submit" disabled>Отправить</button>
 </form>
+<button id="fight" style="margin-top: 12px;" disabled>Пусть спорят</button>
 
 <script type="module">
   import { loadTiny } from "./tiny.js";
@@ -56,10 +57,42 @@
     statusEl.textContent = "Модель загружена. Она страдает и готова отвечать.";
     input.disabled = false;
     sendBtn.disabled = false;
+    document.getElementById("fight").disabled = false;
     input.focus();
   } catch (e) {
     statusEl.textContent = "Модель не загрузилась: " + e.message;
   }
+
+  // Two "speakers" share one model and one transcript: the model simply
+  // continues whatever was said last, so the replies look like a quarrel.
+  document.getElementById("fight").addEventListener("click", async () => {
+    if (!model) return;
+    const fightBtn = document.getElementById("fight");
+    fightBtn.disabled = true;
+    sendBtn.disabled = true;
+    input.disabled = true;
+
+    const conv = model.encode("Ты дурак. ");
+    const sep = model.encode("\n");
+    for (let turn = 0; turn < 8; turn++) {
+      const name = turn % 2 === 0 ? "Первая" : "Вторая";
+      const div = addLine("bot", name + ": ");
+      let out = "";
+      for (let i = 0; i < 60; i++) {
+        const id = model.step(conv, TEMP);
+        conv.push(id);
+        out += model.chars[id];
+        div.textContent = name + ": " + out;
+        logEl.scrollTop = logEl.scrollHeight;
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      conv.push(...sep);
+    }
+
+    fightBtn.disabled = false;
+    sendBtn.disabled = false;
+    input.disabled = false;
+  });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
