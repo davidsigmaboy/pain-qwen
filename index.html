@@ -88,13 +88,8 @@
         statusEl.textContent = "Загрузка: " + (p.file || p.status || "") + pct;
       }
     };
-    let gen;
-    try {
-      gen = await pipeline("text-generation", WASM_MODEL, { ...opts, dtype: "q4f16" });
-    } catch (e) {
-      console.warn("q4f16 не загрузился, беру q4:", e);
-      gen = await pipeline("text-generation", WASM_MODEL, { ...opts, dtype: "q4" });
-    }
+    // q4f16 fails at inference on WASM (fp16 inputs vs fp32 runtime), so use q4.
+    const gen = await pipeline("text-generation", WASM_MODEL, { ...opts, dtype: "q4" });
     generate = async (messages, onDelta) => {
       const streamer = new TextStreamer(gen.tokenizer, {
         skip_prompt: true,
@@ -139,18 +134,18 @@
 
     addLine("user", "Ты: " + text);
     history.push({ role: "user", content: text });
-    const botEl = addLine("bot", "Qwen: ");
+    const botEl = addLine("bot", "Модель: ");
 
     let reply = "";
     try {
       await generate(history, (delta) => {
         reply += delta;
-        botEl.textContent = "Qwen: " + reply;
+        botEl.textContent = "Модель: " + reply;
         logEl.scrollTop = logEl.scrollHeight;
       });
       history.push({ role: "assistant", content: reply });
     } catch (err) {
-      botEl.textContent = "Qwen: (сломался) " + err.message;
+      botEl.textContent = "Модель: (сломалась) " + err.message;
     }
 
     sendBtn.disabled = false;
