@@ -81,14 +81,20 @@
   }
 
   async function loadWasm() {
-    const gen = await pipeline("text-generation", WASM_MODEL, {
-      dtype: "q4",
+    const opts = {
       device: "wasm",
       progress_callback: (p) => {
         const pct = p.progress ? " " + Math.round(p.progress) + "%" : "";
         statusEl.textContent = "Загрузка: " + (p.file || p.status || "") + pct;
       }
-    });
+    };
+    let gen;
+    try {
+      gen = await pipeline("text-generation", WASM_MODEL, { ...opts, dtype: "q4f16" });
+    } catch (e) {
+      console.warn("q4f16 не загрузился, беру q4:", e);
+      gen = await pipeline("text-generation", WASM_MODEL, { ...opts, dtype: "q4" });
+    }
     generate = async (messages, onDelta) => {
       const streamer = new TextStreamer(gen.tokenizer, {
         skip_prompt: true,
