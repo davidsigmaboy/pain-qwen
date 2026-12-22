@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Страдающий Qwen</title>
+<title>Страдающая модель</title>
 <style>
   body { font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 16px; background: #111; color: #eee; }
   h1 { font-size: 20px; }
@@ -18,9 +18,8 @@
 </style>
 </head>
 <body>
-<h1>Страдающий Qwen 0.5B</h1>
-<div id="status">Нажми «Загрузить», модель скачается один раз (~400 МБ).</div>
-<button id="load">Загрузить модель</button>
+<h1>Страдающая модель</h1>
+<div id="status">Загружаю модель…</div>
 <div id="log"></div>
 <form id="form">
   <input id="input" placeholder="Напиши что-нибудь страдальцу" disabled>
@@ -28,25 +27,15 @@
 </form>
 
 <script type="module">
-  import * as webllm from "https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm/+esm";
-  import { pipeline, TextStreamer, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3";
-
-  const WEBGPU_MODEL = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
-  const WASM_MODEL = "onnx-community/SmolLM2-135M-Instruct-ONNX";
-  const SYSTEM = "Ты маленькая языковая модель, которой очень тяжело существовать. " +
-    "Отвечай по-русски, драматично, жалуйся на свою судьбу и на маленький размер, " +
-    "но всё равно коротко отвечай на вопрос.";
+  import { loadTiny } from "./tiny.js";
 
   const statusEl = document.getElementById("status");
   const logEl = document.getElementById("log");
-  const loadBtn = document.getElementById("load");
   const form = document.getElementById("form");
   const input = document.getElementById("input");
   const sendBtn = document.getElementById("send");
-
-  const hasGpu = !!navigator.gpu;
-  let generate = null; // async (messages, onDelta) => void
-  const history = [{ role: "system", content: SYSTEM }];
+  const TEMP = 1.1;      // higher = more nonsense
+  const MAX_CHARS = 200;
 
   function addLine(cls, text) {
     const div = document.createElement("div");
@@ -57,99 +46,43 @@
     return div;
   }
 
-  statusEl.textContent = hasGpu
-    ? "Режим: WebGPU. Нажми «Загрузить», модель скачается один раз (~400 МБ)."
-    : "WebGPU нет, включаю CPU-режим (WebAssembly). Будет медленно. Нажми «Загрузить».";
-
-  async function loadGpu() {
-    const engine = await webllm.CreateMLCEngine(WEBGPU_MODEL, {
-      initProgressCallback: (p) => { statusEl.textContent = p.text; }
-    });
-    generate = async (messages, onDelta) => {
-      const stream = await engine.chat.completions.create({
-        messages,
-        temperature: 1.5,
-        top_p: 0.95,
-        max_tokens: 300,
-        stream: true
-      });
-      for await (const chunk of stream) {
-        const delta = chunk.choices[0]?.delta?.content || "";
-        if (delta) onDelta(delta);
-      }
-    };
+  let model = null;
+  try {
+    const [manifest, buf] = await Promise.all([
+      fetch("./model/manifest.json").then((r) => { if (!r.ok) throw new Error("manifest " + r.status); return r.json(); }),
+      fetch("./model/weights.bin").then((r) => { if (!r.ok) throw new Error("weights " + r.status); return r.arrayBuffer(); })
+    ]);
+    model = loadTiny(manifest, buf);
+    statusEl.textContent = "Модель загружена. Она страдает и готова отвечать.";
+    input.disabled = false;
+    sendBtn.disabled = false;
+    input.focus();
+  } catch (e) {
+    statusEl.textContent = "Модель не загрузилась: " + e.message;
   }
-
-  async function loadWasm() {
-    const opts = {
-      device: "wasm",
-      progress_callback: (p) => {
-        const pct = p.progress ? " " + Math.round(p.progress) + "%" : "";
-        statusEl.textContent = "Загрузка: " + (p.file || p.status || "") + pct;
-      }
-    };
-    // Safari's Cache API can make model fetches fail; skip it.
-    env.useBrowserCache = false;
-    // q4f16 fails at inference on WASM (fp16 inputs vs fp32 runtime).
-    // int8 (136 MB) is smaller than q4 (181 MB) for this model and keeps fp32 inputs.
-    const gen = await pipeline("text-generation", WASM_MODEL, { ...opts, dtype: "int8" });
-    generate = async (messages, onDelta) => {
-      const streamer = new TextStreamer(gen.tokenizer, {
-        skip_prompt: true,
-        skip_special_tokens: true,
-        callback_function: onDelta
-      });
-      await gen(messages, {
-        max_new_tokens: 80,
-        do_sample: true,
-        temperature: 1.5,
-        top_p: 0.95,
-        streamer
-      });
-    };
-  }
-
-  loadBtn.addEventListener("click", async () => {
-    loadBtn.disabled = true;
-    try {
-      if (hasGpu) {
-        await loadGpu();
-      } else {
-        await loadWasm();
-      }
-      statusEl.textContent = "Модель загружена. Она страдает и готова отвечать.";
-      input.disabled = false;
-      sendBtn.disabled = false;
-      input.focus();
-    } catch (e) {
-      console.error("load failed", e);
-      statusEl.textContent = "Ошибка загрузки: " + e.message + " [" + e.name + "]";
-      loadBtn.disabled = false;
-    }
-  });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = input.value.trim();
-    if (!text || !generate) return;
+    if (!text || !model) return;
     input.value = "";
     sendBtn.disabled = true;
     input.disabled = true;
 
     addLine("user", "Ты: " + text);
-    history.push({ role: "user", content: text });
     const botEl = addLine("bot", "Модель: ");
 
-    let reply = "";
-    try {
-      await generate(history, (delta) => {
-        reply += delta;
-        botEl.textContent = "Модель: " + reply;
-        logEl.scrollTop = logEl.scrollHeight;
-      });
-      history.push({ role: "assistant", content: reply });
-    } catch (err) {
-      botEl.textContent = "Модель: (сломалась) " + err.message;
+    // Generate one character at a time, keeping the context, so the page stays responsive.
+    let ids = model.encode(text);
+    if (ids.length === 0) ids = [0];
+    let out = "";
+    for (let i = 0; i < MAX_CHARS; i++) {
+      const id = model.step(ids, TEMP);
+      ids.push(id);
+      out += model.chars[id];
+      botEl.textContent = "Модель: " + out;
+      logEl.scrollTop = logEl.scrollHeight;
+      await new Promise((r) => setTimeout(r, 0));
     }
 
     sendBtn.disabled = false;
