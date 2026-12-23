@@ -23,6 +23,10 @@
   <option value="suffering">Страдалец</option>
   <option value="smart">Умный</option>
 </select>
+<label style="display: block; font-size: 14px; color: #aaa; margin-bottom: 12px;">
+  Температура: <span id="tempVal">1.1</span>
+  <input id="temp" type="range" min="0.3" max="2" step="0.1" value="1.1" style="width: 100%;">
+</label>
 <div id="status">Загружаю модель…</div>
 <div id="log"></div>
 <form id="form">
@@ -39,7 +43,10 @@
   const form = document.getElementById("form");
   const input = document.getElementById("input");
   const sendBtn = document.getElementById("send");
-  const TEMP = 1.1;      // higher = more nonsense
+  const tempEl = document.getElementById("temp");
+  const tempVal = document.getElementById("tempVal");
+  tempEl.addEventListener("input", () => { tempVal.textContent = tempEl.value; });
+  const getTemp = () => Number(tempEl.value); // higher = more nonsense
   const MAX_CHARS = 200;
 
   function addLine(cls, text) {
@@ -99,7 +106,7 @@
       const div = addLine("bot", name + ": ");
       let out = "";
       for (let i = 0; i < 60; i++) {
-        const id = model.step(conv, TEMP, BIAS);
+        const id = model.step(conv, getTemp(), BIAS);
         conv.push(id);
         out += model.chars[id];
         div.textContent = name + ": " + out;
@@ -131,7 +138,7 @@
     if (ids.length === 0) ids = [0];
     let out = "";
     for (let i = 0; i < MAX_CHARS; i++) {
-      const id = model.step(ids, TEMP, BIAS);
+      const id = model.step(ids, getTemp(), BIAS);
       ids.push(id);
       out += model.chars[id];
       botEl.textContent = "Модель: " + out;
