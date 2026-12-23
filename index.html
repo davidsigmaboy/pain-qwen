@@ -20,8 +20,14 @@
 <body>
 <h1>Страдающая модель</h1>
 <select id="pick" style="margin-bottom: 12px; padding: 8px; border-radius: 6px; background: #1a1a1a; color: #eee; border: 1px solid #333;">
-  <option value="suffering">Страдалец</option>
-  <option value="smart">Умный</option>
+  <option value="first">1. Первая (ранний RusLit)</option>
+  <option value="classic">2. Классика (RusLit, 0.85M)</option>
+  <option value="english">3. English (Shakespeare)</option>
+  <option value="mix">4. Микс RU + EN</option>
+  <option value="mix2">5. Микс без заголовков</option>
+  <option value="suffering" selected>6. Страдалец (разговорный)</option>
+  <option value="full">7. Полный корпус (слабый)</option>
+  <option value="smart">8. Умный (полный корпус, 2.75M)</option>
 </select>
 <label style="display: block; font-size: 14px; color: #aaa; margin-bottom: 12px;">
   Температура: <span id="tempVal">1.1</span>
@@ -79,7 +85,7 @@
       ]);
       model = loadTiny(manifest, buf);
       BIAS = model.makeBias(/^[0-9+\-*\/=^<>%×÷√∑∫π≈≠≤≥]$/, -20);
-      statusEl.textContent = (name === "smart" ? "Умный" : "Страдалец") + ": модель загружена.";
+      statusEl.textContent = pick.options[pick.selectedIndex].text + ": модель загружена.";
       input.disabled = false;
       sendBtn.disabled = false;
       fightBtn.disabled = false;
