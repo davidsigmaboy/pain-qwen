@@ -136,7 +136,8 @@ export function loadTiny(manifest, buffer) {
     return logits;
   }
 
-  function sample(logits, temp) {
+  function sample(rawLogits, temp, bias = null) {
+    const logits = bias ? rawLogits.map((v, i) => v + bias[i]) : rawLogits;
     let maxL = -Infinity;
     for (const v of logits) if (v > maxL) maxL = v;
     const probs = new Float64Array(V);
@@ -165,13 +166,21 @@ export function loadTiny(manifest, buffer) {
   }
 
   // One sampled token id from the running context ids (array of token ids).
-  function step(ids, temp = 0.9) {
-    return sample(logitsLast(ids.slice(-BLOCK)), temp);
+  function step(ids, temp = 0.9, bias = null) {
+    return sample(logitsLast(ids.slice(-BLOCK)), temp, bias);
+  }
+
+  // Additive logit bias per token: value is added to the logit of every
+  // character matching the pattern (e.g. a negative value discourages it).
+  function makeBias(pattern, value) {
+    const bias = new Float32Array(V);
+    for (let i = 0; i < V; i++) if (pattern.test(chars[i])) bias[i] = value;
+    return bias;
   }
 
   function encode(text) {
     return Array.from(text).filter((c) => stoi.has(c)).map((c) => stoi.get(c));
   }
 
-  return { generate, step, encode, chars, logitsLast, stoi };
+  return { generate, step, encode, makeBias, chars, logitsLast, stoi };
 }
