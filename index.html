@@ -60,6 +60,8 @@
 
   let model = null;
   let BIAS = null; // punishes digits and math symbols
+  let fighting = false;
+  const injections = []; // sabotage text typed during "Пусть спорят"
   const pick = document.getElementById("pick");
   const fightBtn = document.getElementById("fight");
 
@@ -96,12 +98,18 @@
     if (!model) return;
     const fightBtn = document.getElementById("fight");
     fightBtn.disabled = true;
-    sendBtn.disabled = true;
-    input.disabled = true;
+    fighting = true;
+    input.disabled = false; // typing now means sabotage
+    input.focus();
 
     const conv = model.encode("Ты дурак. ");
     const sep = model.encode("\n");
     for (let turn = 0; turn < 8; turn++) {
+      // Put any sabotage text into the shared transcript before the next reply.
+      while (injections.length) {
+        const t = injections.shift();
+        conv.push(...model.encode(t), ...sep);
+      }
       const name = turn % 2 === 0 ? "Первая" : "Вторая";
       const div = addLine("bot", name + ": ");
       let out = "";
@@ -116,6 +124,7 @@
       conv.push(...sep);
     }
 
+    fighting = false;
     fightBtn.disabled = false;
     sendBtn.disabled = false;
     input.disabled = false;
@@ -127,6 +136,13 @@
     const text = input.value.trim();
     if (!text || !model) return;
     input.value = "";
+
+    if (fighting) {
+      injections.push(text);
+      addLine("user", "Саботаж: " + text);
+      return;
+    }
+
     sendBtn.disabled = true;
     input.disabled = true;
 
