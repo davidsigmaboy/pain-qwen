@@ -19,6 +19,10 @@
 </head>
 <body>
 <h1>Страдающая модель</h1>
+<select id="pick" style="margin-bottom: 12px; padding: 8px; border-radius: 6px; background: #1a1a1a; color: #eee; border: 1px solid #333;">
+  <option value="suffering">Страдалец</option>
+  <option value="smart">Умный</option>
+</select>
 <div id="status">Загружаю модель…</div>
 <div id="log"></div>
 <form id="form">
@@ -49,21 +53,35 @@
 
   let model = null;
   let BIAS = null; // punishes digits and math symbols
-  try {
-    const [manifest, buf] = await Promise.all([
-      fetch("./model/manifest.json").then((r) => { if (!r.ok) throw new Error("manifest " + r.status); return r.json(); }),
-      fetch("./model/weights.bin").then((r) => { if (!r.ok) throw new Error("weights " + r.status); return r.arrayBuffer(); })
-    ]);
-    model = loadTiny(manifest, buf);
-    BIAS = model.makeBias(/^[0-9+\-*\/=^<>%×÷√∑∫π≈≠≤≥]$/, -20);
-    statusEl.textContent = "Модель загружена. Она страдает и готова отвечать.";
-    input.disabled = false;
-    sendBtn.disabled = false;
-    document.getElementById("fight").disabled = false;
-    input.focus();
-  } catch (e) {
-    statusEl.textContent = "Модель не загрузилась: " + e.message;
+  const pick = document.getElementById("pick");
+  const fightBtn = document.getElementById("fight");
+
+  async function loadModel(name) {
+    model = null;
+    input.disabled = true;
+    sendBtn.disabled = true;
+    fightBtn.disabled = true;
+    statusEl.textContent = "Загружаю модель…";
+    try {
+      const base = "./models/" + name + "/";
+      const [manifest, buf] = await Promise.all([
+        fetch(base + "manifest.json").then((r) => { if (!r.ok) throw new Error("manifest " + r.status); return r.json(); }),
+        fetch(base + "weights.bin").then((r) => { if (!r.ok) throw new Error("weights " + r.status); return r.arrayBuffer(); })
+      ]);
+      model = loadTiny(manifest, buf);
+      BIAS = model.makeBias(/^[0-9+\-*\/=^<>%×÷√∑∫π≈≠≤≥]$/, -20);
+      statusEl.textContent = (name === "smart" ? "Умный" : "Страдалец") + ": модель загружена.";
+      input.disabled = false;
+      sendBtn.disabled = false;
+      fightBtn.disabled = false;
+      input.focus();
+    } catch (e) {
+      statusEl.textContent = "Модель не загрузилась: " + e.message;
+    }
   }
+
+  pick.addEventListener("change", () => loadModel(pick.value));
+  loadModel(pick.value);
 
   // Two "speakers" share one model and one transcript: the model simply
   // continues whatever was said last, so the replies look like a quarrel.
@@ -95,6 +113,7 @@
     sendBtn.disabled = false;
     input.disabled = false;
   });
+
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
