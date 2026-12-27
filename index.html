@@ -50,6 +50,10 @@
   <button id="send" type="submit" disabled>Отправить</button>
 </form>
 <button id="fight" style="margin-top: 12px;" disabled>Пусть спорят</button>
+<div style="margin-top: 12px;">
+  <button id="draw" disabled>Нарисовать</button>
+  <canvas id="pic" style="display: block; margin-top: 8px; image-rendering: pixelated; background: #111;"></canvas>
+</div>
 
 <script type="module">
   import { loadTiny } from "./tiny.js";
@@ -88,6 +92,7 @@
     input.disabled = true;
     sendBtn.disabled = true;
     fightBtn.disabled = true;
+    document.getElementById("draw").disabled = true;
     statusEl.textContent = "Загружаю модель…";
     try {
       const base = "./models/" + name + "/";
@@ -102,6 +107,7 @@
       input.disabled = false;
       sendBtn.disabled = false;
       fightBtn.disabled = false;
+      document.getElementById("draw").disabled = false;
       input.focus();
     } catch (e) {
       statusEl.textContent = "Модель не загрузилась: " + e.message;
@@ -151,6 +157,44 @@
     input.disabled = false;
   });
 
+
+  // "Picture": the model's next N*N characters, each one a coloured pixel.
+  const N = 8, CELL = 24;
+  const canvas = document.getElementById("pic");
+  const ctx2d = canvas.getContext("2d");
+  canvas.width = N * CELL;
+  canvas.height = N * CELL;
+  document.getElementById("draw").addEventListener("click", async () => {
+    if (!model || fighting) return;
+    const drawBtn = document.getElementById("draw");
+    drawBtn.disabled = true;
+    sendBtn.disabled = true;
+    input.disabled = true;
+    const prompt = input.value.trim() || "рисунок: ";
+    input.value = "";
+    let ids = model.encode(prompt);
+    if (ids.length === 0) ids = [0];
+    let out = "";
+    for (let i = 0; i < N * N; i++) {
+      const id = model.step(ids, getTemp(), BIAS);
+      ids.push(id);
+      out += model.chars[id];
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const chars = [...out];
+    ctx2d.fillStyle = "#111";
+    ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < N * N; i++) {
+      const ch = chars[i] ?? " ";
+      const x = (i % N) * CELL, y = Math.floor(i / N) * CELL;
+      ctx2d.fillStyle = /\s/.test(ch) ? "#111" : `hsl(${(ch.codePointAt(0) * 37) % 360}, 70%, 55%)`;
+      ctx2d.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
+    }
+    addLine("bot", "Картинка из символов: " + out);
+    drawBtn.disabled = false;
+    sendBtn.disabled = false;
+    input.disabled = false;
+  });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
